@@ -30,6 +30,8 @@ entregas que falharam.
 npm install unifokal
 ```
 
+Documentação da API: https://docs.unifokal.com
+
 Cada versao sai de um workflow do GitHub Actions com publicacao confiavel (OIDC), sem token de
 longa vida, e o npm anexa o atestado de proveniencia que liga o pacote ao commit e ao workflow de
 origem. Para conferir no seu projeto: `npm audit signatures`.

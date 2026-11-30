@@ -1,6 +1,6 @@
 {
   "name": "unifokal",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "SDK oficial da UNIFOKAL para TypeScript e Node.js: cria sessao e link hospedado de verificacao, lista e reenvia webhooks, le capabilities e confere a assinatura dos webhooks. Zero dependencias de runtime.",
   "keywords": [
     "unifokal",
