@@ -4203,3 +4203,13 @@ export interface EsignatureVerification {
   /** O validador do ITI, a conferencia independente. */
   independent_check_url: string;
 }
+
+/** O corpo de POST /api-keys/self/revoke: a confirmacao explicita. */
+export interface RevokeSelfRequest {
+  confirm: 'revoke_this_key';
+}
+
+/** A chave apresentada nao vale mais (igual para chave desconhecida ou ja revogada). */
+export interface ApiKeySelfRevocation {
+  revoked: true;
+}

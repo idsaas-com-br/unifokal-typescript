@@ -50,6 +50,8 @@ import type {
   CreditPortfolioDecision,
   CreditPortfolioDecisionList,
   CreditPortfolioDecisionListParams,
+  ApiKeySelfRevocation,
+  RevokeSelfRequest,
   CreditAuditPackage,
   CreditAuditPackageParams,
   CreditDeskCase,
@@ -208,6 +210,8 @@ export class Unifokal {
   readonly creditPortfolioDecisions: CreditPortfolioDecisionsResource;
   /** A mesa de credito pela chave: a fila, o caso e a decisao humana dentro da alcada da chave. */
   readonly creditDesk: CreditDeskResource;
+  /** A chave secreta deste cliente: ela pode revogar a si mesma. */
+  readonly apiKeys: ApiKeysResource;
   /** O login dos seus usuarios: troca do codigo, renovacao, revogacao, M2M e a gestao de usuarios. */
   readonly auth: AuthResource;
   /** A autorizacao fina (FGA). */
@@ -246,6 +250,7 @@ export class Unifokal {
     this.creditScore = new CreditScoreResource(this);
     this.creditPortfolioDecisions = new CreditPortfolioDecisionsResource(this);
     this.creditDesk = new CreditDeskResource(this);
+    this.apiKeys = new ApiKeysResource(this);
     this.auth = new AuthResource(this);
     this.fga = new FgaResource(this);
     this.auditLogs = new AuditLogsResource(this);
@@ -960,6 +965,23 @@ class CreditDeskResource {
       body: params,
       idempotencyKey: options.idempotencyKey ?? randomUUID(),
     }) as Promise<CreditDeskCase>;
+  }
+}
+
+class ApiKeysResource {
+  constructor(private readonly client: Unifokal) {}
+
+  /**
+   * POST /api-keys/self/revoke: revoga, na hora e para sempre, a chave secreta deste cliente. Para quem encontrou uma
+   * chave vazada e nao tem o painel. Os owners e admins da conta recebem um e-mail. A confirmacao e obrigatoria. Repetir
+   * e seguro: chave desconhecida ou ja revogada recebe a mesma resposta.
+   */
+  revokeSelf(params: RevokeSelfRequest): Promise<ApiKeySelfRevocation> {
+    return this.client.request({
+      method: API_ROUTES.selfRevokeApiKey.method,
+      path: API_ROUTES.selfRevokeApiKey.path,
+      body: params,
+    }) as Promise<ApiKeySelfRevocation>;
   }
 }
 

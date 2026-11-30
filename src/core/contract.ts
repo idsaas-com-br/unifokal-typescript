@@ -44,6 +44,7 @@ import type {
   CreditScorePerformance,
   CreditPortfolioDecision,
   CreditPortfolioDecisionCode,
+  ApiKeySelfRevocation,
   CreditPortfolioDecisionList,
   CreditAuditPackage,
   CreditDeskAttachment,
@@ -325,6 +326,8 @@ export const API_ROUTES = {
   decideCreditDeskCase: { method: 'POST', path: '/credit-desk/cases/{id}/decide', security: 'secret', idempotencyKey: true },
   // A medida do Score UNIFOKAL na sua carteira e o ultimo PSI do score.
   getCreditScorePerformance: { method: 'GET', path: '/credit-score/performance', security: 'secret', idempotencyKey: false },
+  // a chave apresentada se revoga. Idempotente por natureza (chave ja revogada responde igual), sem header.
+  selfRevokeApiKey: { method: 'POST', path: '/api-keys/self/revoke', security: 'secret', idempotencyKey: false },
   listCreditPortfolioDecisions: { method: 'GET', path: '/credit-portfolio-decisions', security: 'secret', idempotencyKey: false },
   getCreditPortfolioDecision: { method: 'GET', path: '/credit-portfolio-decisions/{id}', security: 'secret', idempotencyKey: false },
   // A assinatura qualificada ICP-Brasil: subir o PDF,
@@ -1941,6 +1944,7 @@ export const SHAPES: Readonly<Record<string, { required: readonly string[]; opti
     ],
     optional: [],
   }),
+  ApiKeySelfRevocation: shape<ApiKeySelfRevocation>()({ required: ['revoked'], optional: [] }),
   CreditPortfolioDecisionList: shape<CreditPortfolioDecisionList>()({ required: ['data', 'next_cursor', 'has_more'], optional: [] }),
   // A mesa de credito pela chave (GET /credit-desk/cases, /{id} e o decide).
   CreditDeskCase: shape<CreditDeskCase>()({

@@ -306,6 +306,16 @@ pelo menos um vetor reprove cada mutante; sai com erro se algum sobreviver.
   `esignature.cancelRequest` re-tentam SO 429.
 - 409 e 422 nunca re-tentam. `maxRetries` default 2.
 
+## Chave vazada: a chave se revoga
+
+Encontrou uma chave em publico e nao tem o painel? A propria chave se revoga, na hora e para sempre, e os owners e
+admins da conta recebem um e-mail. Chave desconhecida ou ja revogada recebe a mesma resposta.
+
+```ts
+const client = new Unifokal({ apiKey: process.env.LEAKED_KEY });
+await client.apiKeys.revokeSelf({ confirm: 'revoke_this_key' }); // { revoked: true }
+```
+
 ## Erros
 
 `UnifokalApiError` (subclasse escolhida pelo status: `ValidationError` 400,
