@@ -105,7 +105,12 @@ export type UndeliveredEventType =
   | 'credit_policy_experiment_ended'
   | 'credit_desk_case_released'
   | 'credit_policy_experiment_resumed'
-  | 'credit_notification_triggered';
+  | 'credit_notification_triggered'
+  // os fatos de uma conexao de Open Finance.
+  | 'open_finance_completed'
+  | 'open_finance_failed'
+  | 'open_finance_declined'
+  | 'open_finance_revoked';
 export type CapabilityModuleStatus = 'available' | 'coming_soon';
 export type CapabilityDecision = 'decisive' | 'informational';
 export type CapabilitiesPricing = 'list' | 'contract';
@@ -1526,6 +1531,12 @@ export type CreditReasonCode =
   | 'inquiries_recent_high'
   | 'stopped_check'
   | 'bureau_recommendation_negative'
+  | 'open_finance_loans_past_due'
+  | 'open_finance_overdraft'
+  | 'open_finance_commitment_high'
+  | 'open_finance_cash_flow'
+  | 'open_finance_holder_mismatch'
+  | 'open_finance_not_shared'
   | 'sanctions_listed'
   | 'politically_exposed_review'
   | 'bureau_suggested_limit_below_request'
@@ -1536,7 +1547,8 @@ export type CreditReasonCode =
   | 'house_score_unavailable'
   | 'term_above_policy'
   | 'limit_above_policy';
-export type CreditIncomeBasisSource = 'declared' | 'presumed' | 'documented';
+// open_finance (item 176): a renda regular das contas que o titular conectou pelo Open Finance, com a titularidade conferida.
+export type CreditIncomeBasisSource = 'declared' | 'presumed' | 'documented' | 'open_finance';
 // skipped: o plano de fontes da politica nao consultou a fonte (decisao ja determinada, teto de custo ou de tempo).
 export type CreditSourceStatus = 'delivered' | 'not_found' | 'unavailable' | 'blocked' | 'declined' | 'skipped';
 export type CreditSourceOrigin =
@@ -1553,7 +1565,9 @@ export type CreditSourceOrigin =
   | 'court'
   | 'state_tax'
   | 'labor_court'
-  | 'public_registry';
+  | 'public_registry'
+  // as contas que o proprio titular conectou pelo Open Finance, com o consentimento dele.
+  | 'account_holder_consent';
 
 export interface CreditDecisionReason {
   code: CreditReasonCode | null;
@@ -2127,6 +2141,14 @@ export interface EsignatureQualifiedCheckData {
   esignature_qualified: { id: string; status: EsignatureRequestStatus } | null;
 }
 
+/**
+ * Bloco data do check `open_finance`: sempre null. O passo do titular acontece DEPOIS da decisao aprovada; a conexao, o
+ * indicador e o desfecho saem por `GET /v1/open-finance/connections/{id}` e pelos eventos `open_finance.*`.
+ */
+export interface OpenFinanceCheckData {
+  open_finance: null;
+}
+
 /** O schema do bloco `data` de cada modulo com formato publicado (o resto e aberto). */
 export interface CheckDataByModule {
   pep_sanctions: ScreeningCheckData;
@@ -2143,6 +2165,7 @@ export interface CheckDataByModule {
   client_credit_source: ClientCreditSourceCheckData;
   face_token: FaceTokenCheckData;
   esignature_qualified: EsignatureQualifiedCheckData;
+  open_finance: OpenFinanceCheckData;
 }
 
 /** Envelope do `passkey.bound` e do `passkey.revoked`. Mesma assinatura e headers dos eventos de verificacao. */
@@ -4009,7 +4032,12 @@ export type CreditEngineWebhookEvent =
   | 'credit_policy.experiment_paused'
   | 'credit_policy.experiment_resumed'
   | 'credit_policy.experiment_ended'
-  | 'credit_notification.triggered';
+  | 'credit_notification.triggered'
+  // os fatos de uma conexao de Open Finance (os indicadores so por GET /open-finance/connections/{id}).
+  | 'open_finance.completed'
+  | 'open_finance.failed'
+  | 'open_finance.declined'
+  | 'open_finance.revoked';
 
 /** `data` de `credit_desk_case.*`: o caso como estava no fato. Nunca a nota, o limite decidido nem quem da equipe agiu. */
 export interface CreditDeskCaseWebhookData {
@@ -4128,7 +4156,27 @@ export type CreditEngineWebhookData =
   | CreditReviewWebhookData
   | CreditPolicyChangeWebhookData
   | CreditPolicyExperimentWebhookData
-  | CreditNotificationWebhookData;
+  | CreditNotificationWebhookData
+  | OpenFinanceConnectionWebhookData;
+
+/**
+ * `data` de `open_finance.*`: a conexao no fato (estado, motivo, titularidade). Codigos e datas; os indicadores so por
+ * GET /open-finance/connections/{id}. `holder_mismatch` = conta de outra pessoa (sinal de fraude, cobrado).
+ */
+export interface OpenFinanceConnectionWebhookData {
+  object: 'open_finance_connection';
+  id: string;
+  status: 'awaiting_holder' | 'connecting' | 'processing' | 'completed' | 'declined' | 'failed' | 'expired' | 'revoked';
+  failure_reason: string | null;
+  holder_match: 'match' | 'mismatch' | 'unavailable' | null;
+  mode: 'single_read' | 'monitoring';
+  verification_id: string | null;
+  flow_id: string | null;
+  external_reference: string | null;
+  subject_type: 'person' | 'company';
+  completed_at: string | null;
+  occurred_at: string;
+}
 
 /** Envelope dos eventos `credit_desk_case.*`, `credit_review.*` e `credit_policy.*`. Deduplique pelo `id`. */
 export interface CreditEngineWebhookEnvelope {
@@ -4212,4 +4260,93 @@ export interface RevokeSelfRequest {
 /** A chave apresentada nao vale mais (igual para chave desconhecida ou ja revogada). */
 export interface ApiKeySelfRevocation {
   revoked: true;
+}
+
+// ── Open Finance (item 176): a porta de API. O objeto `open_finance_connection` com o documento mascarado e os
+// INDICADORES calculados (centavos, medias mensais salvo quando o nome diz outra coisa; null = nao lido, nunca zero).
+// Nunca o extrato, uma transacao, o documento inteiro nem o agregador.
+export type OpenFinanceConnectionStatus = 'awaiting_holder' | 'connecting' | 'processing' | 'completed' | 'declined' | 'failed' | 'expired' | 'revoked';
+/** holder_mismatch: a conta e de outra pessoa (sinal de fraude; a leitura e cobrada e nada da outra pessoa e guardado). Os demais sao erro, nada cobrado. */
+export type OpenFinanceFailureReason = 'consent_not_granted' | 'consent_revoked' | 'institution_unavailable' | 'login_error' | 'provider_unavailable' | 'holder_mismatch' | 'no_data';
+
+export interface OpenFinanceIndicators {
+  version: 'of-indicators-v1';
+  subject_type: 'person' | 'company';
+  coverage_months: number | null;
+  income_regular_cents: number | null;
+  salary_detected: boolean | null;
+  inflow_avg_m1_cents: number | null;
+  inflow_avg_m3_cents: number | null;
+  inflow_avg_m12_cents: number | null;
+  inflow_volatility_bps?: number | null;
+  outflow_avg_m3_cents: number | null;
+  net_flow_avg_m3_cents: number | null;
+  balance_cents: number | null;
+  balance_avg_m3_cents?: number | null;
+  balance_min_m3_cents?: number | null;
+  overdraft_used_cents: number | null;
+  loans_active_count: number | null;
+  loans_outstanding_cents: number | null;
+  loans_installment_cents: number | null;
+  loans_max_cet_bps: number | null;
+  loans_past_due_installments: number | null;
+  card_limit_cents: number | null;
+  card_used_cents: number | null;
+  card_utilization_bps: number | null;
+  card_last_bill_cents: number | null;
+  card_min_payment_cents: number | null;
+  investments_cents: number | null;
+  income_commitment_bps: number | null;
+  liquidity_months_x100: number | null;
+  payroll_monthly_cents: number | null;
+  categories_m3: Record<string, number>;
+}
+
+export interface OpenFinanceConnection {
+  object: 'open_finance_connection';
+  id: string;
+  status: OpenFinanceConnectionStatus;
+  failure_reason: OpenFinanceFailureReason | null;
+  mode: 'single_read' | 'monitoring';
+  subject_type: 'person' | 'company';
+  document_mask: string | null;
+  verification_id: string | null;
+  external_reference: string | null;
+  holder_match: 'match' | 'mismatch' | 'unavailable' | null;
+  indicators: OpenFinanceIndicators | null;
+  coverage: { products: Record<string, 'read' | 'partial' | 'unavailable'>; transactions_truncated: boolean; accounts: number } | null;
+  price_cents: number | null;
+  charged: boolean;
+  revoked: boolean;
+  livemode: boolean;
+  expires_at: string;
+  created_at: string;
+  completed_at: string | null;
+  raw_purge_at: string | null;
+  /** So na criacao: o link da pagina de consentimento para mandar ao titular (vale 24 horas). */
+  connect_url?: string;
+}
+
+/** O corpo de POST /open-finance/connections: `verification_id` (aprovada) ou `document`. */
+export interface CreateOpenFinanceConnectionRequest {
+  subject_type: 'person' | 'company';
+  document?: string;
+  representative_document?: string;
+  verification_id?: string;
+  flow_id?: string;
+  mode?: 'single_read' | 'monitoring';
+  external_reference?: string;
+}
+
+export interface OpenFinanceConnectionListParams {
+  limit?: number;
+  starting_after?: string;
+  status?: OpenFinanceConnectionStatus;
+  verification_id?: string;
+}
+
+export interface OpenFinanceConnectionList {
+  object: 'list';
+  data: OpenFinanceConnection[];
+  has_more: boolean;
 }

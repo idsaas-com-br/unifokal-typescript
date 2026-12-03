@@ -111,6 +111,10 @@ import type {
   SimulatePixOwnershipPaymentRequest,
   BankAccountCheck,
   BankAccountCheckCreated,
+  CreateOpenFinanceConnectionRequest,
+  OpenFinanceConnection,
+  OpenFinanceConnectionList,
+  OpenFinanceConnectionListParams,
   CreateBankAccountCheckRequest,
 } from './core/types';
 
@@ -198,6 +202,8 @@ export class Unifokal {
   readonly pixOwnershipChecks: PixOwnershipChecksResource;
   /** A validacao de conta de destino antes de um pagamento (Pix de um centavo para a conta do beneficiario). */
   readonly bankAccountChecks: BankAccountChecksResource;
+  /** Open Finance: o pedido de conexao do banco ao titular, a lista, a leitura com os indicadores e a revogacao. */
+  readonly openFinance: OpenFinanceResource;
   /** As contas de destino do pagamento por biometria: o cadastro pela API e o extrato de cada conta. */
   readonly pixDestinations: PixDestinationsResource;
   /** A assinatura qualificada ICP-Brasil: o PDF, o pedido, o PDF assinado e a conferencia. */
@@ -243,6 +249,7 @@ export class Unifokal {
     this.pixPayments = new PixPaymentsResource(this);
     this.pixOwnershipChecks = new PixOwnershipChecksResource(this);
     this.bankAccountChecks = new BankAccountChecksResource(this);
+    this.openFinance = new OpenFinanceResource(this);
     this.pixDestinations = new PixDestinationsResource(this);
     this.esignature = new EsignatureResource(this);
     this.creditOutcomes = new CreditOutcomesResource(this);
@@ -534,6 +541,55 @@ class PixOwnershipChecksResource {
       path: pixOwnershipPath(API_ROUTES.simulatePixOwnershipPayment.path, id),
       body: params,
     }) as Promise<PixOwnershipCheck>;
+  }
+}
+
+function openFinancePath(template: string, id: string): string {
+  if (typeof id !== 'string' || id === '' || id === '.' || id === '..') {
+    throw new TypeError('open finance connection id must be the ofc_ id of the connection');
+  }
+  return template.replace('{id}', encodeURIComponent(id));
+}
+
+class OpenFinanceResource {
+  constructor(private readonly client: Unifokal) {}
+
+  /**
+   * POST /open-finance/connections: cria a conexao esperando o titular e devolve `connect_url`, a pagina onde ele escolhe
+   * o banco e autoriza no proprio banco (vale 24 horas). Com `verification_id` a verificacao tem de estar aprovada. O
+   * resultado chega pelos fatos `open_finance.*` e por `get`. Cobrado so quando a leitura acontece.
+   */
+  createConnection(params: CreateOpenFinanceConnectionRequest): Promise<OpenFinanceConnection> {
+    return this.client.request({
+      method: API_ROUTES.createOpenFinanceConnection.method,
+      path: API_ROUTES.createOpenFinanceConnection.path,
+      body: params,
+    }) as Promise<OpenFinanceConnection>;
+  }
+
+  /** GET /open-finance/connections: uma pagina, da mais nova para a mais antiga (`starting_after` = o ultimo id). */
+  listConnections(params: OpenFinanceConnectionListParams = {}): Promise<OpenFinanceConnectionList> {
+    return this.client.request({
+      method: API_ROUTES.listOpenFinanceConnections.method,
+      path: API_ROUTES.listOpenFinanceConnections.path,
+      query: { ...params },
+    }) as Promise<OpenFinanceConnectionList>;
+  }
+
+  /** GET /open-finance/connections/{id}: o estado, a titularidade e os indicadores calculados. */
+  getConnection(id: string): Promise<OpenFinanceConnection> {
+    return this.client.request({
+      method: API_ROUTES.getOpenFinanceConnection.method,
+      path: openFinancePath(API_ROUTES.getOpenFinanceConnection.path, id),
+    }) as Promise<OpenFinanceConnection>;
+  }
+
+  /** DELETE /open-finance/connections/{id}: cancela antes do titular conectar, ou encerra o monitoramento mensal. */
+  revokeConnection(id: string): Promise<OpenFinanceConnection> {
+    return this.client.request({
+      method: API_ROUTES.revokeOpenFinanceConnection.method,
+      path: openFinancePath(API_ROUTES.revokeOpenFinanceConnection.path, id),
+    }) as Promise<OpenFinanceConnection>;
   }
 }
 

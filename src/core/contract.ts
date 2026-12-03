@@ -82,6 +82,9 @@ import type {
   PixOwnershipCheck,
   PixOwnershipWebhookEnvelope,
   BankAccountCheck,
+  OpenFinanceConnection,
+  OpenFinanceConnectionList,
+  OpenFinanceConnectionWebhookData,
   BankAccountCheckWebhookEnvelope,
   CreditEngineWebhookEnvelope,
   CreditDeskCaseWebhookData,
@@ -92,6 +95,7 @@ import type {
   IpBlock,
   IpBlockWebhookEnvelope,
   EsignatureQualifiedCheckData,
+  OpenFinanceCheckData,
   EsignatureRequestStatus,
   EsignatureQualifiedReason,
   EsignatureHolderKind,
@@ -304,6 +308,12 @@ export const API_ROUTES = {
   simulatePixOwnershipPayment: { method: 'POST', path: '/sandbox/pix-ownership-checks/{id}/simulate-payment', security: 'secret', idempotencyKey: false },
   // A validacao de conta de destino antes de um pagamento. Sem header: o
   // `reference_id` do corpo e a chave.
+  // a porta de API do Open Finance (a mesma chave secreta do ambiente; sem header de idempotencia: a
+  // criacao nao cobra, a leitura cobra uma vez com chave unica no razao).
+  createOpenFinanceConnection: { method: 'POST', path: '/open-finance/connections', security: 'secret', idempotencyKey: false },
+  listOpenFinanceConnections: { method: 'GET', path: '/open-finance/connections', security: 'secret', idempotencyKey: false },
+  getOpenFinanceConnection: { method: 'GET', path: '/open-finance/connections/{id}', security: 'secret', idempotencyKey: false },
+  revokeOpenFinanceConnection: { method: 'DELETE', path: '/open-finance/connections/{id}', security: 'secret', idempotencyKey: false },
   createBankAccountCheck: { method: 'POST', path: '/bank-account-checks', security: 'secret', idempotencyKey: false },
   getBankAccountCheck: { method: 'GET', path: '/bank-account-checks/{id}', security: 'secret', idempotencyKey: false },
   // As contas de destino e o extrato. O cadastro e idempotente
@@ -720,7 +730,15 @@ export type ApiErrorCode =
   // A validacao de conta de destino (criar e ler).
   | 'bank_account_check_unavailable'
   | 'bank_account_check_not_found'
-  | 'account_rejected_by_provider';
+  | 'account_rejected_by_provider'
+  // a porta de API do Open Finance.
+  | 'invalid_document'
+  | 'invalid_representative_document'
+  | 'subject_type_mismatch'
+  | 'verified_document_missing'
+  | 'document_mismatch'
+  | 'open_finance_connection_not_found'
+  | 'open_finance_connection_busy';
 
 // exhaustive<T>() (padrao spec.model.ts): valor a mais NAO COMPILA (nao pertence a union),
 // valor a menos NAO COMPILA (a union nao e coberta). O typecheck e o teste.
@@ -976,6 +994,14 @@ export const API_ERROR_CODES = exhaustive<ApiErrorCode>()([
   'bank_account_check_unavailable',
   'bank_account_check_not_found',
   'account_rejected_by_provider',
+  // a porta de API do Open Finance.
+  'invalid_document',
+  'invalid_representative_document',
+  'subject_type_mismatch',
+  'verified_document_missing',
+  'document_mismatch',
+  'open_finance_connection_not_found',
+  'open_finance_connection_busy',
 ] as const);
 
 // ── Enums presos as unions de types.ts (tsc) e ao golden (gate) ──────────────
@@ -1116,6 +1142,10 @@ export const UNDELIVERED_EVENT_TYPES = exhaustive<UndeliveredEventType>()([
   'credit_desk_case_released',
   'credit_policy_experiment_resumed',
   'credit_notification_triggered',
+  'open_finance_completed',
+  'open_finance_failed',
+  'open_finance_declined',
+  'open_finance_revoked',
 ] as const);
 export const CAPABILITY_MODULE_STATUSES = exhaustive<CapabilityModuleStatus>()([
   'available',
@@ -1223,6 +1253,10 @@ export const CREDIT_ENGINE_WEBHOOK_EVENT_TYPES = exhaustive<CreditEngineWebhookE
   'credit_policy.experiment_resumed',
   'credit_policy.experiment_ended',
   'credit_notification.triggered',
+  'open_finance.completed',
+  'open_finance.failed',
+  'open_finance.declined',
+  'open_finance.revoked',
 ] as const);
 export const CREDIT_ENGINE_WEBHOOK_DATA_OBJECTS = exhaustive<CreditEngineWebhookEnvelope['data']['object']>()([
   'credit_desk_case',
@@ -1230,6 +1264,7 @@ export const CREDIT_ENGINE_WEBHOOK_DATA_OBJECTS = exhaustive<CreditEngineWebhook
   'credit_policy_change',
   'credit_policy_experiment',
   'credit_notification',
+  'open_finance_connection',
 ] as const);
 export const BANK_ACCOUNT_CHECK_STATUSES = exhaustive<BankAccountCheck['status']>()([
   'created',
@@ -1406,6 +1441,12 @@ export const CREDIT_REASON_CODES = exhaustive<CreditReasonCode>()([
   'inquiries_recent_high',
   'stopped_check',
   'bureau_recommendation_negative',
+  'open_finance_loans_past_due',
+  'open_finance_overdraft',
+  'open_finance_commitment_high',
+  'open_finance_cash_flow',
+  'open_finance_holder_mismatch',
+  'open_finance_not_shared',
   'sanctions_listed',
   'politically_exposed_review',
   'bureau_suggested_limit_below_request',
@@ -1417,7 +1458,7 @@ export const CREDIT_REASON_CODES = exhaustive<CreditReasonCode>()([
   'term_above_policy',
   'limit_above_policy',
 ] as const);
-export const CREDIT_INCOME_BASIS_SOURCES = exhaustive<CreditIncomeBasisSource>()(['declared', 'presumed', 'documented'] as const);
+export const CREDIT_INCOME_BASIS_SOURCES = exhaustive<CreditIncomeBasisSource>()(['declared', 'presumed', 'documented', 'open_finance'] as const);
 export const COMPANY_GROUP_DATA_STATUSES = exhaustive<CompanyGroupDataStatus>()(['delivered', 'unavailable'] as const);
 // O monitoramento continuo de credito: o catalogo fechado dos tipos de mudanca.
 export const CREDIT_MONITORING_CHANGE_KINDS = exhaustive<CreditMonitoringChangeKind>()([
@@ -1470,6 +1511,7 @@ export const CREDIT_SOURCE_ORIGINS = exhaustive<CreditSourceOrigin>()([
   'state_tax',
   'labor_court',
   'public_registry',
+  'account_holder_consent',
 ] as const);
 export const PASSIVE_LIVENESS_WARNING_SEVERITIES = exhaustive<PassiveLivenessWarningSeverity>()(['error', 'warning', 'info'] as const);
 export const PASSKEY_BOUND_BY = exhaustive<PasskeyBoundBy>()([
@@ -2292,6 +2334,7 @@ export const SHAPES: Readonly<Record<string, { required: readonly string[]; opti
   ClientCreditSourceCheckData: shape<ClientCreditSourceCheckData>()({ required: ['client_credit_source'], optional: [] }),
   FaceTokenCheckData: shape<FaceTokenCheckData>()({ required: ['decision', 'face_token', 'returning'], optional: [] }),
   EsignatureQualifiedCheckData: shape<EsignatureQualifiedCheckData>()({ required: ['esignature_qualified'], optional: [] }),
+  OpenFinanceCheckData: shape<OpenFinanceCheckData>()({ required: ['open_finance'], optional: [] }),
   // A assinatura qualificada ICP-Brasil (/esignature).
   EsignatureDocument: shape<EsignatureDocument>()({ required: ['id', 'object', 'upload', 'expires_at'], optional: [] }),
   EsignatureRequest: shape<EsignatureRequest>()({
@@ -2360,6 +2403,23 @@ export const SHAPES: Readonly<Record<string, { required: readonly string[]; opti
       'threshold_bps', 'min_count', 'time_window', 'baseline_days', 'count', 'total', 'percent_bps', 'percent_change_bps',
       'baseline_rate_over_time_window', 'window_start', 'window_end', 'triggered_at',
     ],
+    optional: [],
+  }),
+  OpenFinanceConnectionWebhookData: shape<OpenFinanceConnectionWebhookData>()({
+    required: ['object', 'id', 'status', 'failure_reason', 'holder_match', 'mode', 'verification_id', 'flow_id', 'external_reference', 'subject_type', 'completed_at', 'occurred_at'],
+    optional: [],
+  }),
+  // a porta de API do Open Finance.
+  OpenFinanceConnection: shape<OpenFinanceConnection>()({
+    required: [
+      'object', 'id', 'status', 'failure_reason', 'mode', 'subject_type', 'document_mask', 'verification_id', 'external_reference',
+      'holder_match', 'indicators', 'coverage', 'price_cents', 'charged', 'revoked', 'livemode', 'expires_at', 'created_at',
+      'completed_at', 'raw_purge_at',
+    ],
+    optional: ['connect_url'],
+  }),
+  OpenFinanceConnectionList: shape<OpenFinanceConnectionList>()({
+    required: ['object', 'data', 'has_more'],
     optional: [],
   }),
   BankAccountCheckWebhookEnvelope: shape<BankAccountCheckWebhookEnvelope>()({
